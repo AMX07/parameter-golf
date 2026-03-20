@@ -11,6 +11,9 @@ Baseline: PR #52 (merged SOTA, seq4096 + Muon momentum 0.99 + warmdown 3000)
 | 4 | All Autoresearch Combined | 1.3911 | +0.043 worse | rejected |
 | 5 | Safe Autoresearch (embed_lr=0.1) | — | — | killed early (embed_lr too high) |
 | 6 | **AdamW + beta1=0.8 + init 0.68x** | **1.3450** | **-0.003 better** | **BEST RESULT** |
+| 8 | beta1=0.8 only | 1.3469 | -0.001 noise | no effect |
+| 9 | **init 0.68x only** | **1.3453** | **-0.003 better** | **KEY FINDING** |
+| 10 | AdamW + beta1=0.8 (no init) | — | — | server expired at step 600 |
 
 ---
 
@@ -84,6 +87,9 @@ Baseline: PR #52 (merged SOTA, seq4096 + Muon momentum 0.99 + warmdown 3000)
 - `pr52_autoresearch.py` — Experiment 4
 - `pr52_autoresearch_safe.py` — Experiment 5
 - `pr52_adamw_beta_init.py` — Experiment 6
+- `pr52_beta_only.py` — Experiment 8
+- `pr52_init_only.py` — Experiment 9
+- `pr52_adamw_beta.py` — Experiment 10
 
 ---
 
@@ -96,7 +102,46 @@ Baseline: PR #52 (merged SOTA, seq4096 + Muon momentum 0.99 + warmdown 3000)
 - **quant gap**: 0.0077 (vs 0.0085 baseline — 9% smaller)
 - **artifact size**: 10.768 MB (-118 KB smaller than baseline)
 - **steps**: 1,524 @ 393.93 ms/step
-- **Conclusion**: BEST RESULT. Improvement on every metric. At the 0.003 significance threshold. Effects should be larger on 8xH100 with more steps. No combination in any open PR matches this exact recipe (beta1=0.8 untested by anyone in the competition).
+- **Conclusion**: BEST RESULT. Improvement on every metric. At the 0.003 significance threshold. Ablation (Exp 8/9/10) shows init 0.68x is the main contributor.
+
+## Ablation Study (Experiments 8-10)
+
+### Experiment 8: beta1=0.8 only
+- **Script**: `pr52_beta_only.py`
+- **Changes vs baseline**: beta1 0.9→0.8 only
+- **val_bpb @ 1000**: 1.3730 (identical to baseline)
+- **post-quant val_bpb**: 1.3469 (-0.001, noise)
+- **Conclusion**: NO EFFECT. beta1=0.8 does nothing on its own with PR #52's low LRs.
+
+### Experiment 9: init 0.68x only (KEY FINDING)
+- **Script**: `pr52_init_only.py`
+- **Changes vs baseline**: multiply Q/K/V/MLP fc weights by 0.68 after default Kaiming init
+- **val_bpb @ 1000**: 1.3723 (-0.0007)
+- **val_bpb @ final (step 1524)**: 1.3378 (-0.0018)
+- **post-quant val_bpb**: 1.3453 (-0.0028)
+- **quant gap**: 0.0075 (vs 0.0085 baseline — 12% smaller)
+- **artifact size**: 10.814 MB (-72 KB smaller)
+- **Conclusion**: KEY FINDING. Init 0.68x alone accounts for nearly all of Exp 6's improvement. Smaller init → smaller weights → better quantization + slightly better training.
+
+### Experiment 10: AdamW + beta1=0.8 (no init)
+- **Script**: `pr52_adamw_beta.py`
+- **Changes vs baseline**: AdamW (WD 0.001/0.01) + beta1=0.8
+- **Partial results** (server expired at step 600):
+  - step 200 train_loss: 2.928 (vs baseline 2.934)
+  - step 600 train_loss: 2.399 (vs baseline 2.396)
+- **Conclusion**: INCOMPLETE but tracking baseline — consistent with Exp 3 (AdamW alone) and Exp 8 (beta1 alone) both being ~noise.
+
+## Ablation Summary
+
+| Change | post-quant val_bpb | Effect |
+|--------|-------------------|--------|
+| Baseline | 1.3481 | — |
+| AdamW only (Exp 3) | 1.3457 | -0.002 (quant gap) |
+| beta1=0.8 only (Exp 8) | 1.3469 | -0.001 (noise) |
+| **init 0.68x only (Exp 9)** | **1.3453** | **-0.003 (real)** |
+| All three (Exp 6) | 1.3450 | -0.003 (init dominates) |
+
+**Conclusion: Init 0.68x is the winning change.** It improves both training quality and quantization. AdamW adds a small quant benefit on top. beta1=0.8 does nothing. The simplest winning recipe is just **init 0.68x** (one change, 4 lines of code).
 
 ---
 
