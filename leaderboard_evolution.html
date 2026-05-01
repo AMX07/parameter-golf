@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Parameter Golf — Architecture Evolution</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #141821;
+    --panel-2: #1b212d;
+    --line: #2a3142;
+    --text: #e7ecf3;
+    --muted: #8a93a6;
+    --accent: #7cf0c4;
+    --accent-2: #ffb86b;
+    --c-arch:  #ff6b9c;
+    --c-opt:   #b794f6;
+    --c-sched: #4fd1c5;
+    --c-hp:    #f6ad55;
+    --c-data:  #63b3ed;
+    --c-loop:  #9ae6b4;
+    --c-quant: #f687b3;
+    --c-eval:  #fbd38d;
+    --c-budget:#a0aec0;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 40px 24px 80px; }
+  header h1 { font-size: 32px; margin: 0 0 8px; letter-spacing: -0.02em; }
+  header p.sub { color: var(--muted); margin: 0 0 4px; }
+  header p.ref { color: var(--muted); margin: 0; font-size: 13px; }
+  header a { color: var(--accent); text-decoration: none; }
+
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin: 28px 0 16px; padding: 14px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  }
+  .legend small { color: var(--muted); margin-right: 8px; align-self: center; }
+
+  .tag {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 999px; font-size: 11px;
+    font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    background: rgba(255,255,255,0.04); border: 1px solid var(--line);
+    color: var(--text);
+    cursor: default;
+  }
+  .tag::before {
+    content: ""; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--c); display: inline-block;
+  }
+  .tag.arch   { --c: var(--c-arch); }
+  .tag.opt    { --c: var(--c-opt); }
+  .tag.sched  { --c: var(--c-sched); }
+  .tag.hp     { --c: var(--c-hp); }
+  .tag.data   { --c: var(--c-data); }
+  .tag.loop   { --c: var(--c-loop); }
+  .tag.quant  { --c: var(--c-quant); }
+  .tag.eval   { --c: var(--c-eval); }
+  .tag.budget { --c: var(--c-budget); }
+
+  /* Score chart */
+  .chart {
+    margin: 18px 0 32px; padding: 20px 22px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  }
+  .chart h3 { margin: 0 0 14px; font-size: 14px; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .bars { display: flex; flex-direction: column; gap: 10px; }
+  .bar-row { display: grid; grid-template-columns: 220px 1fr 90px; align-items: center; gap: 14px; }
+  .bar-row .name { font-size: 13px; color: var(--text); }
+  .bar-row .name small { color: var(--muted); display: block; font-size: 11px; }
+  .bar-track { height: 22px; background: var(--panel-2); border-radius: 6px; position: relative; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 6px;
+              background: linear-gradient(90deg, #5e9bff, #7cf0c4); }
+  .bar-row .val { font-variant-numeric: tabular-nums; font-size: 13px; text-align: right; color: var(--accent); font-weight: 600; }
+  .bar-row.baseline .bar-fill { background: linear-gradient(90deg, #6b7280, #9ca3af); }
+  .bar-row.baseline .val { color: var(--muted); }
+  .bar-row.leader .bar-fill  { background: linear-gradient(90deg, #ffb86b, #ff6b9c); }
+  .bar-row.pending .bar-fill { background: linear-gradient(90deg, #7cf0c4, #5e9bff); opacity: 0.85; }
+
+  /* Timeline */
+  .timeline { position: relative; margin-top: 12px; }
+  .timeline::before {
+    content: ""; position: absolute; left: 22px; top: 12px; bottom: 12px;
+    width: 2px; background: linear-gradient(180deg, #2a3142, #4a5568, #2a3142);
+  }
+  .stage {
+    position: relative; padding: 0 0 24px 64px;
+  }
+  .stage::before {
+    content: ""; position: absolute; left: 14px; top: 14px;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--panel); border: 3px solid var(--accent);
+    box-shadow: 0 0 0 4px rgba(124, 240, 196, 0.12);
+  }
+  .stage.muted::before { border-color: var(--muted); box-shadow: 0 0 0 4px rgba(138,147,166,0.12); }
+  .stage.leader::before { border-color: var(--accent-2); box-shadow: 0 0 0 4px rgba(255,184,107,0.18); }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px 20px; margin-top: 0;
+  }
+  .card .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin-bottom: 10px; }
+  .card h2 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+  .card .meta { color: var(--muted); font-size: 12.5px; }
+  .card .score {
+    margin-left: auto; font-size: 13px; color: var(--accent);
+    font-variant-numeric: tabular-nums; font-weight: 700;
+    padding: 3px 10px; border-radius: 999px;
+    background: rgba(124,240,196,0.08); border: 1px solid rgba(124,240,196,0.18);
+  }
+  .card.muted .score { color: var(--muted); background: rgba(138,147,166,0.08); border-color: rgba(138,147,166,0.18); }
+  .card.leader .score { color: var(--accent-2); background: rgba(255,184,107,0.10); border-color: rgba(255,184,107,0.24); }
+  .card .blurb { color: #c4cbd9; font-size: 14px; margin: 4px 0 12px; }
+
+  .components { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  details {
+    border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px;
+  }
+  details > summary {
+    cursor: pointer; color: var(--muted); font-size: 12.5px;
+    list-style: none; user-select: none;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "▸ "; color: var(--muted); }
+  details[open] > summary::before { content: "▾ "; }
+  details .grid {
+    display: grid; grid-template-columns: 110px 1fr; gap: 6px 14px;
+    margin-top: 12px; font-size: 13px;
+  }
+  details .grid .k { color: var(--muted); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; font-size: 11px; padding-top: 2px; }
+  details .grid .v { color: #d6dbe6; }
+  details .grid code { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+
+  /* Matrix */
+  .matrix-wrap { margin-top: 28px; padding: 20px 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+  .matrix-wrap h3 { margin: 0 0 4px; font-size: 14px; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .matrix-wrap p { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+  table.matrix { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.matrix th, table.matrix td {
+    padding: 9px 10px; text-align: center; border-bottom: 1px solid var(--line);
+  }
+  table.matrix th:first-child, table.matrix td:first-child { text-align: left; color: var(--text); }
+  table.matrix th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+  table.matrix td.changed { color: var(--accent); font-weight: 700; }
+  table.matrix td.dormant { color: var(--accent-2); }
+  table.matrix td.same { color: #4a5568; }
+  table.matrix tr:hover { background: rgba(255,255,255,0.02); }
+
+  footer { color: var(--muted); font-size: 12px; margin-top: 36px; text-align: center; }
+  code.kbd { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Parameter Golf — Architecture Evolution</h1>
+      <p class="sub">From Karpathy's <a href="https://github.com/karpathy/nanoGPT" target="_blank" rel="noopener">nanoGPT</a> → the challenge baseline → the current #1 leaderboard entry.</p>
+      <p class="ref">Score = <code class="kbd">val_bpb</code> on FineWeb (lower is better). 16 MB artifact, 10-min cap on 8×H100 unless noted.</p>
+    </header>
+
+    <div class="legend">
+      <small>Components:</small>
+      <span class="tag arch">ARCH</span>
+      <span class="tag opt">OPT</span>
+      <span class="tag sched">SCHED</span>
+      <span class="tag hp">HP</span>
+      <span class="tag data">DATA</span>
+      <span class="tag loop">LOOP</span>
+      <span class="tag quant">QUANT</span>
+      <span class="tag eval">EVAL</span>
+      <span class="tag budget">BUDGET</span>
+    </div>
+
+    <section class="chart">
+      <h3>Score progression (val_bpb — lower is better)</h3>
+      <div class="bars" id="bars"></div>
+    </section>
+
+    <section class="timeline" id="timeline"></section>
+
+    <section class="matrix-wrap">
+      <h3>Component change matrix</h3>
+      <p>Each row shows which components moved relative to the challenge baseline (Stage 1). <span style="color:var(--accent)">●</span> changed · <span style="color:var(--accent-2)">○</span> code present but disabled · <span style="color:#4a5568">·</span> unchanged.</p>
+      <table class="matrix" id="matrix"></table>
+    </section>
+
+    <footer>
+      Built from the diffs in <code class="kbd">records/track_10min_16mb/*</code> and <code class="kbd">records/track_non_record_16mb/*</code>.
+    </footer>
+  </div>
+
+<script>
+const STAGES = [
+  {
+    id: "nanogpt",
+    title: "Karpathy nanoGPT",
+    meta: "ancestor · GPT-2 minimal trainer",
+    score: null,
+    blurb: "The conceptual starting point. A minimal GPT-2 trainer with no parameter, time, or artifact budget. Almost every internal component gets replaced before reaching the challenge baseline.",
+    klass: "muted",
+    components: ["arch","opt","sched","hp","data","loop"],
+    details: {
+      "ARCH":   "Pre-norm decoder-only transformer; full multi-head attention (no GQA); learned absolute / sinusoidal pos-emb; LayerNorm; GeLU MLP at 4× expansion.",
+      "OPT":    "Single AdamW for all parameters.",
+      "SCHED":  "Linear warmup → cosine decay over a fixed step budget.",
+      "HP":     "GPT-2 124M / 350M shapes; vocab ≈ 50,257 GPT-2 BPE; seq len 1024.",
+      "DATA":   "OpenWebText, GPT-2 BPE tokenizer, packed .bin shards.",
+      "LOOP":   "DDP, torch.compile, gradient accumulation, mixed precision.",
+      "QUANT":  "None — fp32 / bf16 checkpoints.",
+      "EVAL":   "Held-out cross-entropy; no BPB, no compression score.",
+      "BUDGET": "None — train as long as you want."
+    }
+  },
+  {
+    id: "base",
+    title: "Stage 1: train_gpt.py baseline",
+    meta: "challenge starter · 9×512 · sp1024 · modded-nanogpt-style",
+    score: null,
+    blurb: "The script committed at the start of the challenge. Almost every component has changed vs nanoGPT — this is where the diff with leaderboard entries is measured from.",
+    klass: "",
+    components: ["arch","opt","sched","hp","data","loop","quant","eval","budget"],
+    details: {
+      "ARCH":   "GQA (8 / 4 KV heads); RoPE (base 10k); QK RMSNorm + per-head learned q_gain; relu² MLP @ 2× expansion; per-block learned attn_scale, mlp_scale, resid_mix; U-Net encoder/decoder skip connections with learned skip_weights; logit softcap tanh(z/30)·30; tied embeddings on by default.",
+      "OPT":    "Two-optimizer split: Muon (Newton-Schulz) for 2D matrix params in blocks; Adam for embeddings, scalars, and control tensors (attn_scale, mlp_scale, resid_mix, q_gain, skip_weights).",
+      "SCHED":  "Wallclock-aware LR warmdown (LRs decay as time cap approaches); separate embed_lr / head_lr / tied_embed_lr / matrix_lr / scalar_lr; Muon momentum warmup 0.85 → 0.95.",
+      "HP":     "9×512, vocab=1024, seq_len=1024, train_batch_tokens=524288, iterations=20000, mlp_mult=2.",
+      "DATA":   "FineWeb-10B with custom 1024-token SentencePiece BPE (fineweb10B_sp1024); manifest-validated dataset/tokenizer pairing.",
+      "LOOP":   "torchrun DDP on 1–8 GPUs; grad_accum_steps = 8 / world_size; torch.compile; bf16 autocast.",
+      "QUANT":  "Int8 per-row for 2D tensors, per-tensor int8 for vectors, fp32 passthrough for control tensors, fp16 for other small tensors (≤ 65 536 elements); zlib level 9; artifact = code bytes + .int8.ptz bytes.",
+      "EVAL":   "Tokenizer-agnostic bits-per-byte via SentencePiece token→bytes LUT; full first-50k FineWeb val docs; non-overlapping 1024-token windows.",
+      "BUDGET": "MAX_WALLCLOCK_SECONDS=600 (10 min); 16 MB decimal artifact cap."
+    }
+  },
+  {
+    id: "naive",
+    title: "#3 Naive Baseline",
+    meta: "Baseline · 2026-03-17",
+    score: 1.2244,
+    blurb: "Reference snapshot of the root train_gpt.py captured into the records folder. Identical to Stage 1.",
+    klass: "muted",
+    components: [],
+    details: { "(none)": "Anchor point. Other entries diff against this." }
+  },
+  {
+    id: "fp16",
+    title: "#2 FP16 Embed + WD3600",
+    meta: "Renier Velazco · 2026-03-18",
+    score: 1.2197,
+    blurb: "A quantization fix paired with a schedule retune. Identifies that the tied embedding/LM-head is the most quantization-sensitive tensor in the model.",
+    klass: "",
+    components: ["quant","sched","hp"],
+    details: {
+      "QUANT":  "One-line change in the int8 packer: keep tok_emb.weight in fp16 instead of int8. Post-quant BPB degradation drops from ~0.007 → ~0.0005.",
+      "HP":     "New env var MLP_HIDDEN; default run sets mlp_hidden = 992 (down from mlp_mult·dim = 1024) to claw back ~500 KB of artifact budget the fp16 embedding now costs.",
+      "SCHED":  "WARMDOWN_ITERS 1200 → 3600 (default schedule was tuned for far more steps than 10 min allows); MATRIX_LR 0.04 → 0.06."
+    }
+  },
+  {
+    id: "non_record",
+    title: "Non-record · 4-hour run",
+    meta: "Will DePue · 2026-03-18 · unlimited compute",
+    score: 1.2074,
+    blurb: "diff vs baseline train_gpt.py is empty. Entire delta is the compute budget — useful as a data point for what the same recipe delivers when you remove the time cap.",
+    klass: "muted",
+    components: ["budget","eval"],
+    details: {
+      "BUDGET": "MAX_WALLCLOCK_SECONDS 600 → 14 400 (4 h); ITERATIONS 20 000 → 500 000; ~329 k actual steps; ~172 B tokens seen.",
+      "EVAL":   "VAL_LOSS_EVERY 200 → 20 000 to keep eval cost ≤ 1 % of training time."
+    }
+  },
+  {
+    id: "seq2048",
+    title: "#1 Long Context Seq2048",
+    meta: "Spokane Way · 2026-03-18 · current leaderboard #1",
+    score: 1.2058,
+    blurb: "Only environmental config + a few baked-in defaults change. No architecture or quantization change. Result is driven entirely by feeding the same model twice as many tokens of context per step and re-tuning the LRs to match.",
+    klass: "leader",
+    components: ["hp","sched","loop","eval"],
+    details: {
+      "HP":     "TRAIN_SEQ_LEN 1024 → 2048 (train and val). Same TRAIN_BATCH_TOKENS=524 288, so per-step micro-batch halves but each token sees up to 2048 tokens of context.",
+      "SCHED":  "TIED_EMBED_LR 0.05 → 0.04, MATRIX_LR 0.04 → 0.032, SCALAR_LR 0.04 → 0.032 (LRs scaled down to match the change in effective per-step gradient signal).",
+      "LOOP":   "Step throughput drops to ~52 ms/step (vs ~44 ms baseline): 11 564 steps in 600 s wallclock vs 13 780 baseline — fewer but richer steps wins.",
+      "EVAL":   "Inherits the longer sequence at val time → more context per scored token without changing the eval algorithm."
+    }
+  },
+  {
+    id: "sliding",
+    title: "Pending · Sliding-Window Eval",
+    meta: "2026-03-19 · in records, claims top score",
+    score: 1.1925,
+    blurb: "A pure evaluation change. Training is essentially the baseline (pre-quant val_bpb 1.2196 — within noise). The −0.032 nat improvement comes entirely from how the val set is scored.",
+    klass: "",
+    components: ["eval","loop","arch_dormant","quant_dormant"],
+    details: {
+      "EVAL":   "New eval_val_sliding(...) + forward_logits(...): instead of non-overlapping 1024-token chunks, windows advance by EVAL_STRIDE=64 and only the rightmost 64 tokens of each window are scored. Every token gets ≥ 960 tokens of context. Eval cost ~16 s → ~70 s, still inside the 10-min eval budget.",
+      "LOOP":   "New EVAL_BATCH_SEQS=1024 to batch sliding windows for GPU utilization.",
+      "ARCH (dormant)":  "Script also lands AttentionLoRA + per-loop LoRA adapters and depth-recurrence via NUM_LOOPS — all gated off (NUM_LOOPS=1 LORA_RANK=0).",
+      "QUANT (dormant)": "fake_quantize_int8_per_row + _qat flag added to CastedLinear, but QAT=0 for this run."
+    }
+  }
+];
+
+// Bars
+const bars = document.getElementById("bars");
+const scored = STAGES.filter(s => s.score != null);
+const minS = Math.min(...scored.map(s => s.score));
+const maxS = Math.max(...scored.map(s => s.score));
+// Map so smallest (best) gets longest bar
+function fillPct(score) {
+  const span = maxS - minS || 1;
+  const t = 1 - (score - minS) / span; // best = 1
+  return 18 + t * 78; // 18%..96%
+}
+scored
+  .slice()
+  .sort((a, b) => b.score - a.score)
+  .forEach(s => {
+    const row = document.createElement("div");
+    let cls = "bar-row";
+    if (s.id === "naive") cls += " baseline";
+    if (s.id === "seq2048") cls += " leader";
+    if (s.id === "sliding") cls += " pending";
+    row.className = cls;
+    row.innerHTML = `
+      <div class="name">${s.title}<small>${s.meta}</small></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${fillPct(s.score)}%"></div></div>
+      <div class="val">${s.score.toFixed(4)}</div>
+    `;
+    bars.appendChild(row);
+  });
+
+// Timeline
+const tl = document.getElementById("timeline");
+function tagFor(c) {
+  const map = {
+    "arch":"arch","opt":"opt","sched":"sched","hp":"hp","data":"data",
+    "loop":"loop","quant":"quant","eval":"eval","budget":"budget",
+    "arch_dormant":"arch","quant_dormant":"quant"
+  };
+  const labels = {
+    "arch":"ARCH","opt":"OPT","sched":"SCHED","hp":"HP","data":"DATA",
+    "loop":"LOOP","quant":"QUANT","eval":"EVAL","budget":"BUDGET",
+    "arch_dormant":"ARCH (dormant)","quant_dormant":"QUANT (dormant)"
+  };
+  return `<span class="tag ${map[c]}">${labels[c]}</span>`;
+}
+STAGES.forEach(s => {
+  const node = document.createElement("div");
+  node.className = "stage" + (s.klass ? " " + s.klass : "");
+  const scoreHtml = s.score != null ? `<span class="score">val_bpb ${s.score.toFixed(4)}</span>` : "";
+  const compsHtml = s.components.length
+    ? `<div class="components">${s.components.map(tagFor).join("")}</div>`
+    : `<div class="components"><span class="tag" style="--c:#4a5568">UNCHANGED</span></div>`;
+  let detailsHtml = "";
+  for (const [k, v] of Object.entries(s.details)) {
+    detailsHtml += `<div class="k">${k}</div><div class="v">${v}</div>`;
+  }
+  node.innerHTML = `
+    <div class="card ${s.klass}">
+      <div class="head">
+        <h2>${s.title}</h2>
+        <span class="meta">${s.meta}</span>
+        ${scoreHtml}
+      </div>
+      <div class="blurb">${s.blurb}</div>
+      ${compsHtml}
+      <details ${s.id === "base" || s.id === "seq2048" ? "open" : ""}>
+        <summary>What changed in detail</summary>
+        <div class="grid">${detailsHtml}</div>
+      </details>
+    </div>
+  `;
+  tl.appendChild(node);
+});
+
+// Matrix
+const matrixRows = [
+  { name: "Naive Baseline (1.2244)",       cells: "·········" },
+  { name: "FP16 Embed + WD3600 (1.2197)",  cells: "··●●····" + "·" }, // arch opt sched hp data loop quant eval budget
+  // Build deterministically below instead of strings
+];
+// Build matrix programmatically from stage data
+const COMP_ORDER = ["arch","opt","sched","hp","data","loop","quant","eval","budget"];
+const COMP_LABEL = {arch:"ARCH",opt:"OPT",sched:"SCHED",hp:"HP",data:"DATA",loop:"LOOP",quant:"QUANT",eval:"EVAL",budget:"BUDGET"};
+
+const ROWS = [
+  { name: "Naive Baseline",        score: "1.2244", changed: [],                                        dormant: [] },
+  { name: "FP16 Embed + WD3600",   score: "1.2197", changed: ["sched","hp","quant"],                    dormant: [] },
+  { name: "Long Context Seq2048",  score: "1.2058", changed: ["sched","hp","loop","eval"],              dormant: [], leader: true },
+  { name: "Sliding-Window Eval",   score: "1.1925", changed: ["loop","eval"],                           dormant: ["arch","quant"] },
+  { name: "4-h Non-Record",        score: "1.2074", changed: ["budget","eval"],                         dormant: [] }
+];
+const matrix = document.getElementById("matrix");
+const thead = "<thead><tr><th>Entry</th>" + COMP_ORDER.map(c => `<th>${COMP_LABEL[c]}</th>`).join("") + "<th>Score</th></tr></thead>";
+const tbody = "<tbody>" + ROWS.map(r => {
+  const cells = COMP_ORDER.map(c => {
+    if (r.changed.includes(c)) return `<td class="changed">●</td>`;
+    if (r.dormant.includes(c)) return `<td class="dormant">○</td>`;
+    return `<td class="same">·</td>`;
+  }).join("");
+  const nameCell = r.leader ? `<strong style="color:var(--accent-2)">${r.name}</strong>` : r.name;
+  return `<tr><td>${nameCell}</td>${cells}<td style="text-align:right;font-variant-numeric:tabular-nums;">${r.score}</td></tr>`;
+}).join("") + "</tbody>";
+matrix.innerHTML = thead + tbody;
+</script>
+</body>
+</html>
